@@ -25,6 +25,7 @@ class ContactsSink(SalesforceV3Sink):
     topics = None
     contact_type = "Contact"
     available_names = ["contacts", "customers"]
+    relation_fields = [{"field": "company_id", "objectName": "Companies"}]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -108,6 +109,7 @@ class ContactsSink(SalesforceV3Sink):
             "Website": record.get("website"),
             "Industry": industry,
             "Company": record.get("company_name"),
+            "AccountId": record.get("company_id"),
             "Rating": rating,
             "AnnualRevenue": record.get("annual_revenue"),
         }
@@ -526,6 +528,10 @@ class DealsSink(SalesforceV3Sink):
     unified_schema = Deal
     name = Deal.Stream.name
     available_names = ["deal", "opportunities", "deals"]
+    relation_fields = [
+        {"field": "contact_id", "objectName": "Contacts"},
+        {"field": "company_id", "objectName": "Companies"},
+    ]
 
     @cached_property
     def reference_data(self):
@@ -893,6 +899,10 @@ class CampaignMemberSink(SalesforceV3Sink):
     unified_schema = None
     name = "CampaignMembers"
     available_names = ["campaignmembers"]
+    relation_fields = [
+        {"field": "campaign_id", "objectName": "Campaigns"},
+        {"field": "contact_id", "objectName": "Contacts"},
+    ]
 
     def preprocess_record(self, record, context) -> dict:
         # 1. Map and process record
@@ -968,6 +978,9 @@ class ActivitiesSink(SalesforceV3Sink):
     unified_schema = Activity
     name = "Activities"
     available_names = ["activities"]
+    relation_fields = [
+        {"field": "contact_id", "objectName": "Contacts"},
+    ]
 
     def preprocess_record(self, record, context):
         # 1. Map and process record 
