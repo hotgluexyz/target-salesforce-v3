@@ -587,15 +587,19 @@ class DealsSink(SalesforceV3Sink):
             url = "/".join(["sobjects/Contact", external_id["name"], external_id["value"]])
             response = self.request_api("GET", endpoint=url)
             record["contact_id"] = response.json().get("Id")
-        else:
-            # Tries to get contact_id and account_id from email
+        elif record.get("contact_email") and (
+            not record.get("contact_id") or not record.get("company_id")
+        ):
+            # Fill missing relation IDs from the contact email.
             data = self.query_sobject(
                 query = f"SELECT Id, AccountId from Contact WHERE Email = '{record.get('contact_email')}'",
                 fields = ['Id', 'AccountId']
             )
             if len(data) > 0:
-                record["contact_id"] = data[0].get("Id")
-                record["company_id"] = data[0].get("AccountId")
+                if not record.get("contact_id"):
+                    record["contact_id"] = data[0].get("Id")
+                if not record.get("company_id"):
+                    record["company_id"] = data[0].get("AccountId")
 
         mapping = {
             "Name": record.get("title"),
