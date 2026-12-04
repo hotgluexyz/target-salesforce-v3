@@ -1185,7 +1185,12 @@ class FallbackSink(SalesforceV3Sink):
         lookup_values = {
             field: (record if field in record else incoming).get(field) for field in _lookup_fields
         }
-        lookup_values = {field: value for field, value in lookup_values.items() if value is not None}
+        # Empty dates can't be compared in SOQL (e.g. ReviewDate__c = false), so skip them.
+        lookup_values = {
+            field: value for field, value in lookup_values.items()
+            if value is not None
+            and not (not value and fields[field].get("type") in ["date", "datetime"])
+        }
 
         req = None
         # lookup for record with field from config

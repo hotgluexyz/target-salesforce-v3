@@ -94,3 +94,13 @@ def test_fallback_sink_lookup_skips_date_cleared_by_clear_falsy_date_fields():
     query = sink.request_api.call_args.kwargs["params"]["q"]
     assert "ReviewDate__c" not in query.split("WHERE", 1)[1]
     assert "Name = 'A'" in query
+
+
+def test_fallback_sink_lookup_skips_empty_read_only_date():
+    fields = {"Closed__c": {"type": "date", "createable": False, "updateable": False},
+              "Name": {"type": "string", "createable": True, "updateable": True}}
+    sink = _fallback_sink(fields, "Thing__c", {"lookup_fields": {"Thing__c": ["Closed__c", "Name"]}})
+    sink.request_api.return_value = Mock(json=Mock(return_value={"records": []}))
+    sink.preprocess_record({"Closed__c": False, "Name": "A"}, context={})
+    where = sink.request_api.call_args.kwargs["params"]["q"].split("WHERE", 1)[1]
+    assert "Closed__c" not in where and "Name = 'A'" in where
