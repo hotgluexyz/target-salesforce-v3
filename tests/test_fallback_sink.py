@@ -83,3 +83,14 @@ def test_fallback_sink_looks_up_by_read_only_boolean_field():
     record = sink.preprocess_record({"IsStandard": True}, context={})
     assert record["Id"] == "01s3j000001xfJEAAY"
     assert "IsStandard = true" in sink.request_api.call_args.kwargs["params"]["q"]
+
+
+def test_fallback_sink_lookup_skips_date_cleared_by_clear_falsy_date_fields():
+    fields = {"ReviewDate__c": {"type": "date", "createable": True, "updateable": True},
+              "Name": {"type": "string", "createable": True, "updateable": True}}
+    sink = _fallback_sink(fields, "Thing__c", {"lookup_fields": {"Thing__c": ["ReviewDate__c", "Name"]}})
+    sink.request_api.return_value = Mock(json=Mock(return_value={"records": []}))
+    sink.preprocess_record({"ReviewDate__c": False, "Name": "A"}, context={})
+    query = sink.request_api.call_args.kwargs["params"]["q"]
+    assert "ReviewDate__c" not in query.split("WHERE", 1)[1]
+    assert "Name = 'A'" in query

@@ -1181,7 +1181,11 @@ class FallbackSink(SalesforceV3Sink):
         # check if the lookup fields exist for the object
         _lookup_fields = [field for field in _lookup_fields if field in fields]
         # only include lookup fields that have a non-None value (so we don't build field = 'None' in the query)
-        lookup_values = {field: incoming.get(field) for field in _lookup_fields if incoming.get(field) is not None}
+        # Prefer the normalized outgoing value; read-only fields exist only on the incoming record.
+        lookup_values = {
+            field: (record if field in record else incoming).get(field) for field in _lookup_fields
+        }
+        lookup_values = {field: value for field, value in lookup_values.items() if value is not None}
 
         req = None
         # lookup for record with field from config
