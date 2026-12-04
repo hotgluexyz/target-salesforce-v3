@@ -25,10 +25,16 @@ class ContactsSink(SalesforceV3Sink):
     topics = None
     contact_type = "Contact"
     available_names = ["contacts", "customers"]
+    relation_fields = [{"field": "company_id", "objectName": "Companies"}]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.new_custom_fields = []
+
+    def sf_fields_description(self, object_type=None):
+        return super().sf_fields_description(object_type or self.contact_type)
+
+    sf_fields_description.cache_clear = SalesforceV3Sink.sf_fields_description.cache_clear
 
     @cached_property
     def _contact_fields(self):
@@ -122,7 +128,12 @@ class ContactsSink(SalesforceV3Sink):
         del mapping_copy
 
         if self.contact_type == "Contact":
-            mapping.update({"Department": record.get("department")})
+            mapping.update(
+                {
+                    "Department": record.get("department"),
+                    "AccountId": record.get("company_id"),
+                }
+            )
         elif self.contact_type == "Lead":
             mapping.update({"Company": record.get("company_name")})
 
@@ -203,7 +214,11 @@ class ContactsSink(SalesforceV3Sink):
                 if f"{key}__c" in self.new_custom_fields:
                     mapping.update({f"{key}__c": value})
 
-        if not mapping.get("AccountId") and record.get("company_name"):
+        if (
+            self.contact_type == "Contact"
+            and not mapping.get("AccountId")
+            and record.get("company_name")
+        ):
             account_id = (
                 r["Id"]
                 for r in self.reference_data
@@ -526,6 +541,10 @@ class DealsSink(SalesforceV3Sink):
     unified_schema = Deal
     name = Deal.Stream.name
     available_names = ["deal", "opportunities", "deals"]
+    relation_fields = [
+        {"field": "contact_id", "objectName": "Contacts"},
+        {"field": "company_id", "objectName": "Companies"},
+    ]
 
     @cached_property
     def reference_data(self):
@@ -568,15 +587,19 @@ class DealsSink(SalesforceV3Sink):
             url = "/".join(["sobjects/Contact", external_id["name"], external_id["value"]])
             response = self.request_api("GET", endpoint=url)
             record["contact_id"] = response.json().get("Id")
-        else:
-            # Tries to get contact_id and account_id from email
+        elif record.get("contact_email") and (
+            not record.get("contact_id") or not record.get("company_id")
+        ):
+            # Fill missing relation IDs from the contact email.
             data = self.query_sobject(
                 query = f"SELECT Id, AccountId from Contact WHERE Email = '{record.get('contact_email')}'",
                 fields = ['Id', 'AccountId']
             )
             if len(data) > 0:
-                record["contact_id"] = data[0].get("Id")
-                record["company_id"] = data[0].get("AccountId")
+                if not record.get("contact_id"):
+                    record["contact_id"] = data[0].get("Id")
+                if not record.get("company_id"):
+                    record["company_id"] = data[0].get("AccountId")
 
         mapping = {
             "Name": record.get("title"),
@@ -893,6 +916,10 @@ class CampaignMemberSink(SalesforceV3Sink):
     unified_schema = None
     name = "CampaignMembers"
     available_names = ["campaignmembers"]
+    relation_fields = [
+        {"field": "campaign_id", "objectName": "Campaigns"},
+        {"field": "contact_id", "objectName": "Contacts"},
+    ]
 
     def preprocess_record(self, record, context) -> dict:
         # 1. Map and process record
@@ -968,6 +995,9 @@ class ActivitiesSink(SalesforceV3Sink):
     unified_schema = Activity
     name = "Activities"
     available_names = ["activities"]
+    relation_fields = [
+        {"field": "contact_id", "objectName": "Contacts"},
+    ]
 
     def preprocess_record(self, record, context):
         # 1. Map and process record 
