@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 from hotglue_etl_exceptions import InvalidPayloadError
 from target_salesforce_v3.client import SalesforceV3Sink
@@ -14,6 +15,8 @@ from datetime import datetime
 from hotglue_singer_sdk.exceptions import FatalAPIError, RetriableAPIError
 
 from target_salesforce_v3.exceptions import InvalidDealRecord, InvalidUserRecordType
+
+SALESFORCE_ID = re.compile(r"[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?")
 
 
 
@@ -1032,6 +1035,29 @@ class FallbackSink(SalesforceV3Sink):
     def name(self):
         return self.stream_name
 
+    @property
+    def relation_fields(self):
+        """Lookup fields the SDK resolves from parent externalIds.
+
+        A value may be a Salesforce Id or the externalId of a parent exported in this job
+        or an earlier one (stream named after the parent object). Polymorphic lookups are skipped.
+        """
+        if getattr(self, "_relation_fields", None) is None:
+            try:
+                fields = self.get_fields_for_object(self.stream_name)
+            except Exception:
+                # Not cached: preprocess_record retries and fails the record, not the job.
+                self.logger.warning(f"Could not describe {self.stream_name} for relation fields.")
+                return []
+            if not fields:
+                return []
+            self._relation_fields = [
+                {"field": name, "objectName": field["referenceTo"][0]}
+                for name, field in fields.items()
+                if field.get("type") == "reference" and len(field.get("referenceTo") or []) == 1
+            ]
+        return self._relation_fields
+
     def _has_person_account_fields(self, record: dict) -> bool:
         for key in record:
             if key in {"FirstName", "LastName", "MiddleName", "Suffix"}:
@@ -1069,6 +1095,10 @@ class FallbackSink(SalesforceV3Sink):
     
     def _update_by_id(self, record, endpoint, object_type, linked_object_id, state_updates, object_id):
         url = "/".join([endpoint, object_id])
+        # Create-only fields (e.g. OrderItem.OrderId) would fail the PATCH and fall through to
+        # creating a duplicate, so leave them out of updates.
+        fields = self.get_fields_for_object(object_type) or {}
+        record = {k: v for k, v in record.items() if k not in fields or fields[k].get("updateable")}
         try:
             self.logger.info(f"Trying to update {object_type} with id: {object_id}")
             response = self.request_api("PATCH", endpoint=url, request_data=record)
@@ -1119,6 +1149,18 @@ class FallbackSink(SalesforceV3Sink):
         if self.name == "ContentVersion":
             fields.update({"LinkedEntityId": {"createable": True}})
         
+        # The SDK already swapped resolvable parent externalIds for Salesforce Ids.
+        for relation in self.relation_fields:
+            value = record.get(relation["field"])
+            if value and not SALESFORCE_ID.fullmatch(str(value)):
+                raise InvalidPayloadError(
+                    f"{relation['field']} '{value}' is not a Salesforce Id and did not match an "
+                    f"exported {relation['objectName']} record."
+                )
+
+        # Lookup fields may be read-only (e.g. Pricebook2.IsStandard), so read them before filtering.
+        incoming = record
+
         # keep only available fields and that are creatable or updatable
         # NOTE: we need to keep relations (__r, xId)
         record = {k:v for k,v in record.items() if k.endswith("__r") or fields.get(k+"Id") or (fields.get(k) and (fields[k]["createable"] or fields[k]["updateable"] or k.lower() in ["id", "externalid"]))}
@@ -1139,7 +1181,16 @@ class FallbackSink(SalesforceV3Sink):
         # check if the lookup fields exist for the object
         _lookup_fields = [field for field in _lookup_fields if field in fields]
         # only include lookup fields that have a non-None value (so we don't build field = 'None' in the query)
-        lookup_values = {field: record.get(field) for field in _lookup_fields if record.get(field) is not None}
+        # Prefer the normalized outgoing value; read-only fields exist only on the incoming record.
+        lookup_values = {
+            field: (record if field in record else incoming).get(field) for field in _lookup_fields
+        }
+        # Empty dates can't be compared in SOQL (e.g. ReviewDate__c = false), so skip them.
+        lookup_values = {
+            field: value for field, value in lookup_values.items()
+            if value is not None
+            and not (not value and fields[field].get("type") in ["date", "datetime"])
+        }
 
         req = None
         # lookup for record with field from config

@@ -595,6 +595,10 @@ class SalesforceV3Sink(HotglueSink, RecordSink):
         if lookup_values:
             query_operator = "AND" if method == "all" else "OR"
             for field, value in lookup_values.items():
+                # SOQL rejects quoted booleans, e.g. IsStandard = 'True'.
+                if isinstance(value, bool):
+                    conditions.append(f"{field} = {str(value).lower()}")
+                    continue
                 safe_value = self._escape_sql_quotes(value)
                 conditions.append(f"{field} = '{safe_value}'")
 
