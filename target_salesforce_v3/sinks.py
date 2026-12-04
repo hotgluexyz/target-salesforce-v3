@@ -31,6 +31,11 @@ class ContactsSink(SalesforceV3Sink):
         super().__init__(*args, **kwargs)
         self.new_custom_fields = []
 
+    def sf_fields_description(self, object_type=None):
+        return super().sf_fields_description(object_type or self.contact_type)
+
+    sf_fields_description.cache_clear = SalesforceV3Sink.sf_fields_description.cache_clear
+
     @cached_property
     def _contact_fields(self):
         return self.get_fields_for_object("Contact")
@@ -109,7 +114,6 @@ class ContactsSink(SalesforceV3Sink):
             "Website": record.get("website"),
             "Industry": industry,
             "Company": record.get("company_name"),
-            "AccountId": record.get("company_id"),
             "Rating": rating,
             "AnnualRevenue": record.get("annual_revenue"),
         }
@@ -124,7 +128,12 @@ class ContactsSink(SalesforceV3Sink):
         del mapping_copy
 
         if self.contact_type == "Contact":
-            mapping.update({"Department": record.get("department")})
+            mapping.update(
+                {
+                    "Department": record.get("department"),
+                    "AccountId": record.get("company_id"),
+                }
+            )
         elif self.contact_type == "Lead":
             mapping.update({"Company": record.get("company_name")})
 
@@ -205,7 +214,11 @@ class ContactsSink(SalesforceV3Sink):
                 if f"{key}__c" in self.new_custom_fields:
                     mapping.update({f"{key}__c": value})
 
-        if not mapping.get("AccountId") and record.get("company_name"):
+        if (
+            self.contact_type == "Contact"
+            and not mapping.get("AccountId")
+            and record.get("company_name")
+        ):
             account_id = (
                 r["Id"]
                 for r in self.reference_data
