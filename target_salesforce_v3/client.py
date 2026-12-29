@@ -41,6 +41,8 @@ class NoCreatableFieldsException(Exception):
 class SalesforceV3Sink(HotglueSink, RecordSink):
     """SalesforceV3 target sink class."""
 
+    unified_to_sf_fields: dict[str, list[str]] = {}
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.api_version = self.config.get("api_version", "55.0").replace("v", "")
@@ -568,6 +570,24 @@ class SalesforceV3Sink(HotglueSink, RecordSink):
         self.logger.info(f"Field permission for {field_name} updated for permission set {permission_set_id}, response: {response.text}")
     
 
+    def _get_fields_to_preserve(self, existing_record):
+        """Return the populated Salesforce fields that must not be overwritten.
+
+        When `only_upsert_empty_fields` is a list, only the listed fields are
+        preserved. Entries can be unified or Salesforce field names.
+        """
+        populated = [field for field, value in existing_record.items() if value]
+        selected = self.config.get("only_upsert_empty_fields")
+        if not isinstance(selected, list):
+            return populated
+
+        sf_fields = {
+            sf_field
+            for field in selected
+            for sf_field in self.unified_to_sf_fields.get(field, [field])
+        }
+        return [field for field in populated if field in sf_fields]
+
     def map_only_empty_fields(self, mapping, sobject_name, lookup_filter):
         fields = [field for field in mapping.keys()]
         if "Id" not in fields:
@@ -578,8 +598,9 @@ class SalesforceV3Sink(HotglueSink, RecordSink):
         )
         if data:
             existing_record = data[0]
-            mapping.update({"Id": existing_record["Id"]})
-            mapping = {k:v for k,v in mapping.items() if not existing_record.get(k) or k == "Id"}
+            preserved = self._get_fields_to_preserve(existing_record)
+            mapping = {k: v for k, v in mapping.items() if k not in preserved}
+            mapping["Id"] = existing_record["Id"]
         return mapping
 
     @staticmethod

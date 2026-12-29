@@ -72,10 +72,20 @@ If enabled, the fallback sink converts falsy `date` and `datetime` field values 
 - **Default**: `true`
 - **Example**: `false`
 
-#### `only_upsert_empty_fields` (boolean, optional)
-If enabled, when updating existing records, only fields that are currently empty/null will be updated. This prevents overwriting existing data.
+#### `only_upsert_empty_fields` (boolean or array of strings, optional)
+Prevents existing data from being overwritten when updating existing records.
+- **`true`**: only fields that are currently empty/null are updated.
+- **Array of field names**: the listed fields are updated only when currently empty/null. All other fields are updated as usual.
+- **`false`** or an empty array: disabled.
 - **Default**: `false`
-- **Example**: `true`
+- **Example**: `true` or `["email", "phone_numbers", "Investor__c"]`
+
+Applies to Contacts (including leads), Deals, Campaigns, CampaignMembers, Activities and the fallback sink. Companies and RecurringDonations ignore it.
+
+Array entries are matched as follows:
+- **Unified sinks** (Contacts, Deals, Campaigns, CampaignMembers, Activities) accept top-level unified field names (`first_name`, `addresses`, `monetary_amount`) or Salesforce API names.
+- **Fallback sink** (all other streams, such as `Contact` or `Opportunity`) accepts Salesforce API names only (`FirstName`, not `first_name`).
+- **Custom fields** are listed by their Salesforce API name (`Investor__c`).
 
 #### `lookup_by_email` (boolean, optional)
 If enabled, the fallback sink will attempt to find existing records by searching for email fields when no explicit lookup field is configured.

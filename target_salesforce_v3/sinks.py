@@ -26,6 +26,45 @@ class ContactsSink(SalesforceV3Sink):
     contact_type = "Contact"
     available_names = ["contacts", "customers"]
     relation_fields = [{"field": "company_id", "objectName": "Companies"}]
+    unified_to_sf_fields = {
+        "first_name": ["FirstName"],
+        "last_name": ["LastName"],
+        "email": ["Email"],
+        "title": ["Title"],
+        "description": ["Description"],
+        "lead_source": ["LeadSource"],
+        "salutation": ["Salutation"],
+        "birthdate": ["Birthdate"],
+        "owner_id": ["OwnerId"],
+        "unsubscribed": ["HasOptedOutOfEmail"],
+        "subscribe_status": ["HasOptedOutOfEmail"],
+        "number_of_employees": ["NumberOfEmployees"],
+        "website": ["Website"],
+        "industry": ["Industry"],
+        "company_name": ["Company", "AccountId"],
+        "company_id": ["AccountId"],
+        "rating": ["Rating"],
+        "annual_revenue": ["AnnualRevenue"],
+        "department": ["Department"],
+        "addresses": [
+            "MailingStreet",
+            "MailingCity",
+            "MailingState",
+            "MailingPostalCode",
+            "MailingCountry",
+            "OtherStreet",
+            "OtherCity",
+            "OtherState",
+            "OtherPostalCode",
+            "OtherCountry",
+            "Street",
+            "City",
+            "State",
+            "PostalCode",
+            "Country",
+        ],
+        "phone_numbers": ["Phone", "OtherPhone", "MobilePhone", "HomePhone"],
+    }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -545,6 +584,24 @@ class DealsSink(SalesforceV3Sink):
         {"field": "contact_id", "objectName": "Contacts"},
         {"field": "company_id", "objectName": "Companies"},
     ]
+    unified_to_sf_fields = {
+        "title": ["Name"],
+        "pipeline_stage_id": ["StageName"],
+        "status": ["StageName"],
+        "close_date": ["CloseDate"],
+        "description": ["Description"],
+        "type": ["Type"],
+        "monetary_amount": ["Amount"],
+        "win_probability": ["Probability"],
+        "lead_source": ["LeadSource"],
+        "expected_revenue": ["TotalOpportunityQuantity"],
+        "company_id": ["AccountId"],
+        "company_name": ["AccountId"],
+        "owner_id": ["OwnerId"],
+        "contact_id": ["ContactId"],
+        "contact_email": ["ContactId", "AccountId"],
+        "contact_external_id": ["ContactId"],
+    }
 
     @cached_property
     def reference_data(self):
@@ -808,6 +865,15 @@ class CampaignSink(SalesforceV3Sink):
     unified_schema = Campaign
     name = "Campaigns"
     available_names = ["campaigns"]
+    unified_to_sf_fields = {
+        "name": ["Name"],
+        "type": ["Type"],
+        "status": ["Status"],
+        "start_date": ["StartDate"],
+        "end_date": ["EndDate"],
+        "description": ["Description"],
+        "active": ["IsActive"],
+    }
 
     def preprocess_record(self, record, context):
         # 1. Process record
@@ -920,6 +986,10 @@ class CampaignMemberSink(SalesforceV3Sink):
         {"field": "campaign_id", "objectName": "Campaigns"},
         {"field": "contact_id", "objectName": "Contacts"},
     ]
+    unified_to_sf_fields = {
+        "campaign_id": ["CampaignId"],
+        "contact_id": ["ContactId", "LeadId"],
+    }
 
     def preprocess_record(self, record, context) -> dict:
         # 1. Map and process record
@@ -998,6 +1068,17 @@ class ActivitiesSink(SalesforceV3Sink):
     relation_fields = [
         {"field": "contact_id", "objectName": "Contacts"},
     ]
+    unified_to_sf_fields = {
+        "status": ["Status"],
+        "contact_id": ["WhoId"],
+        "owner_id": ["OwnerId"],
+        "related_to": ["WhatId"],
+        "type": ["Subject"],
+        "activity_datetime": ["ActivityDate"],
+        "start_datetime": ["CallDurationInSeconds"],
+        "end_datetime": ["CallDurationInSeconds"],
+        "description": ["Description"],
+    }
 
     def preprocess_record(self, record, context):
         # 1. Map and process record 
@@ -1211,7 +1292,8 @@ class FallbackSink(SalesforceV3Sink):
             existing_record = req[0]
             # if flag only_upsert_empty_fields is true, only send fields with currently empty values
             if self.config.get("only_upsert_empty_fields"):
-                record = {k:v for k,v in record.items() if not existing_record.get(k)}
+                preserved = self._get_fields_to_preserve(existing_record)
+                record = {k: v for k, v in record.items() if k not in preserved}
             record["Id"] = existing_record["Id"]
 
         # convert any datetimes to string to avoid json encoding errors
