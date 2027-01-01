@@ -588,7 +588,8 @@ class SalesforceV3Sink(HotglueSink, RecordSink):
         if value is None:
             return value
         s = str(value)
-        return s.replace('"', r'\"').replace("'", r"\'")
+        # backslash first, so the ones added for the quotes are not escaped again
+        return s.replace("\\", "\\\\").replace('"', r'\"').replace("'", r"\'")
 
     def get_lookup_filter(self, lookup_values, method):
         conditions = []

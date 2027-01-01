@@ -236,7 +236,7 @@ class ContactsSink(SalesforceV3Sink):
         if record.get('id'):
             # If contact has an Id will use it to updatev
             mapping.update({"Id": record['id']})
-            lookup_field = f"Id = '{record['id']}'"
+            lookup_field = f"Id = '{self._escape_sql_quotes(record['id'])}'"
         # if lookup_fields set for unified sinks check those first
         elif self.lookup_fields_dict.get(self.contact_type):
             lookup_values = {
@@ -249,9 +249,9 @@ class ContactsSink(SalesforceV3Sink):
         elif record.get("external_id"):
             external_id = record["external_id"]
             mapping[external_id["name"]] = external_id["value"]
-            lookup_field = f"{external_id['name']} = '{external_id['value']}'"
+            lookup_field = f"{external_id['name']} = '{self._escape_sql_quotes(external_id['value'])}'"
         elif record.get('email'):
-            lookup_field = f"Email = '{record.get('email')}'"
+            lookup_field = f"Email = '{self._escape_sql_quotes(record.get('email'))}'"
 
         if lookup_field:
             # If flag only_upsert_empty_fields is true, only upsert empty fields (this will fill the Id field)
@@ -368,7 +368,7 @@ class ContactsSink(SalesforceV3Sink):
         for topic in topics:
             # data = self.get_query(endpoint=f"sobjects/Campaign/Name/{campaign.get('name')}")
             data = self.query_sobject(
-                query = f"SELECT Id, CreatedDate from Topic WHERE Name = '{topic}' ORDER BY CreatedDate ASC",
+                query = f"SELECT Id, CreatedDate from Topic WHERE Name = '{self._escape_sql_quotes(topic)}' ORDER BY CreatedDate ASC",
                 fields = ['Id']
                 )
             # Extract topic id from record
@@ -592,7 +592,7 @@ class DealsSink(SalesforceV3Sink):
         ):
             # Fill missing relation IDs from the contact email.
             data = self.query_sobject(
-                query = f"SELECT Id, AccountId from Contact WHERE Email = '{record.get('contact_email')}'",
+                query = f"SELECT Id, AccountId from Contact WHERE Email = '{self._escape_sql_quotes(record.get('contact_email'))}'",
                 fields = ['Id', 'AccountId']
             )
             if len(data) > 0:
@@ -831,7 +831,7 @@ class CampaignSink(SalesforceV3Sink):
         else:
             # If no Id we'll use name to search for an existing record
             data = self.query_sobject(
-                query = f"SELECT Name,Id,CreatedDate from Campaign WHERE Name = '{record.get('name')}' ORDER BY CreatedDate ASC",
+                query = f"SELECT Name,Id,CreatedDate from Campaign WHERE Name = '{self._escape_sql_quotes(record.get('name'))}' ORDER BY CreatedDate ASC",
                 fields = ['Name','Id']
                 )
 
@@ -1294,7 +1294,7 @@ class FallbackSink(SalesforceV3Sink):
                     # patch with externalId field updates if exists creates if not, adding additional validation for accounts
                     if object_type == "Account" and self.config.get("only_upsert_accounts"):
                         # check if account already exists by externalId field
-                        existing_account = self.query_sobject(f"SELECT Id,{id_field} FROM {object_type} WHERE {id_field}='{record.get(id_field)}'")
+                        existing_account = self.query_sobject(f"SELECT Id,{id_field} FROM {object_type} WHERE {id_field}='{self._escape_sql_quotes(record.get(id_field))}'")
                         if not existing_account:
                             self.logger.info("Skipping creating new account, because only_upsert_accounts is true.")
                             return "missing", False, {"existing": True}
@@ -1398,7 +1398,7 @@ class FallbackSink(SalesforceV3Sink):
                 # they're using an external id, we need to look it up
                 link = list(linked_object_id.keys())[0]
                 sobject, external_id = link.split("/")
-                params = {"q": f"SELECT Id FROM {sobject} WHERE {external_id} = '{linked_object_id[link]}'"}
+                params = {"q": f"SELECT Id FROM {sobject} WHERE {external_id} = '{self._escape_sql_quotes(linked_object_id[link])}'"}
                 link_obj = self.request_api("GET", endpoint=content_endpoint, params=params)
                 link_obj = link_obj.json()
                 if link_obj.get("records"):
